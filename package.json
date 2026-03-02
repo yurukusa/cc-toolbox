@@ -1,0 +1,24 @@
+{
+  "name": "cc-toolbox",
+  "version": "1.0.0",
+  "description": "How many distinct tools does Claude Code use per session? Breadth analysis across your sessions.",
+  "type": "module",
+  "bin": {
+    "cc-toolbox": "./cli.mjs"
+  },
+  "scripts": {
+    "start": "node cli.mjs"
+  },
+  "keywords": [
+    "claude-code",
+    "ai",
+    "developer-tools",
+    "analytics",
+    "sessions"
+  ],
+  "author": "yurukusa",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

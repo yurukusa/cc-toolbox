@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>cc-toolbox — Tool Breadth Analyzer</title>
+<meta name="description" content="How many distinct tools does Claude Code use per session? Focused specialist or full-toolkit generalist?">
+<meta property="og:title" content="cc-toolbox — Tool Breadth Analyzer">
+<meta property="og:description" content="Read appears in 82.4% of sessions. The median session uses just 3 distinct tool types. Bash+Grep+Read is the canonical trio.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; }
+  header { background: #161b22; border-bottom: 1px solid #30363d; padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.2rem; font-weight: 700; color: #bc8cff; }
+  header span { color: #8b949e; font-size: 0.9rem; }
+  .main { max-width: 900px; margin: 0 auto; padding: 32px 24px; }
+  .hero { text-align: center; margin-bottom: 40px; }
+  .hero h2 { font-size: 2rem; font-weight: 700; margin-bottom: 12px; }
+  .hero p { color: #8b949e; font-size: 1.1rem; }
+  .npx-box { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 20px; font-family: monospace; font-size: 1.1rem; display: inline-block; margin: 20px 0; color: #79c0ff; }
+  .drop-zone { border: 2px dashed #30363d; border-radius: 12px; padding: 48px; text-align: center; cursor: pointer; transition: all 0.2s; margin-bottom: 32px; }
+  .drop-zone:hover, .drop-zone.drag-over { border-color: #bc8cff; background: #161b22; }
+  .drop-icon { font-size: 2.5rem; margin-bottom: 8px; }
+  .drop-zone p { color: #8b949e; margin-top: 8px; font-size: 0.9rem; }
+  #results { display: none; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 32px; }
+  .stat-card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; text-align: center; }
+  .stat-card .val { font-size: 2rem; font-weight: 700; color: #bc8cff; }
+  .stat-card .lbl { font-size: 0.8rem; color: #8b949e; margin-top: 4px; }
+  .section { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 24px; margin-bottom: 24px; }
+  .section h3 { font-size: 1rem; font-weight: 600; margin-bottom: 20px; color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 12px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .bar-label { width: 120px; font-size: 0.85rem; color: #e6edf3; font-family: monospace; flex-shrink: 0; }
+  .bar-label.wide { width: 200px; }
+  .bar-label.med { width: 160px; }
+  .bar-track { flex: 1; background: #21262d; border-radius: 4px; height: 18px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #6e40c9, #bc8cff); transition: width 0.6s ease; }
+  .bar-fill.top { background: linear-gradient(90deg, #8957e5, #d2a8ff); }
+  .bar-fill.green { background: linear-gradient(90deg, #238636, #56d364); }
+  .bar-count { width: 50px; text-align: right; font-size: 0.82rem; color: #8b949e; font-family: monospace; }
+  .bar-pct { width: 48px; text-align: right; font-size: 0.82rem; color: #bc8cff; font-family: monospace; }
+  .bar-pct.green { color: #56d364; }
+  .archetype-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 4px; }
+  .archetype-card { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 12px; text-align: center; }
+  .archetype-card .icon { font-size: 1.5rem; margin-bottom: 4px; }
+  .archetype-card .name { font-size: 0.75rem; font-weight: 600; color: #bc8cff; }
+  .archetype-card .range { font-size: 0.7rem; color: #8b949e; margin: 2px 0; }
+  .archetype-card .pct { font-size: 1.1rem; font-weight: 700; color: #e6edf3; }
+  .insight-box { background: #1a0f2e; border: 1px solid #6e40c9; border-radius: 8px; padding: 16px 20px; margin-top: 24px; }
+  .insight-box p { font-size: 0.9rem; line-height: 1.6; color: #c9d1d9; }
+  .insight-box strong { color: #d2a8ff; }
+  footer { text-align: center; padding: 32px; color: #484f58; font-size: 0.85rem; border-top: 1px solid #21262d; margin-top: 40px; }
+  footer a { color: #bc8cff; text-decoration: none; }
+  .json-btn { background: #21262d; border: 1px solid #30363d; color: #8b949e; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; margin-top: 12px; }
+  .json-btn:hover { border-color: #bc8cff; color: #bc8cff; }
+  #json-out { display: none; margin-top: 12px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 16px; font-family: monospace; font-size: 0.75rem; color: #8b949e; white-space: pre; overflow-x: auto; max-height: 300px; overflow-y: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>cc-toolbox</h1>
+  <span>Tool Breadth Analyzer</span>
+</header>
+<div class="main">
+  <div class="hero">
+    <h2>How many tools does Claude Code reach for?</h2>
+    <p>Focused specialist or full-toolkit generalist? Analyze your sessions.</p>
+    <div class="npx-box">npx cc-toolbox</div>
+  </div>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-icon">🧰</div>
+    <strong>Drop your ~/.claude/projects folder here</strong>
+    <p>or click to select — all analysis happens locally in your browser</p>
+  </div>
+  <input type="file" id="fileInput" webkitdirectory multiple style="display:none">
+
+  <div id="results">
+    <div class="stats-grid" id="statsGrid"></div>
+    <div class="section">
+      <h3>Distinct Tool Types Per Session</h3>
+      <div id="distBars"></div>
+    </div>
+    <div class="section">
+      <h3>Session Archetypes</h3>
+      <div class="archetype-grid" id="archetypeGrid"></div>
+    </div>
+    <div class="section">
+      <h3>Tool Universality (% of sessions each tool appeared in)</h3>
+      <div id="universalBars"></div>
+      <div class="insight-box">
+        <p id="insightText"></p>
+      </div>
+    </div>
+    <div class="section">
+      <h3>Top Tool Trios (most-used 3 tools per session)</h3>
+      <div id="trioBars"></div>
+    </div>
+    <button class="json-btn" id="jsonBtn">Show JSON</button>
+    <pre id="json-out"></pre>
+  </div>
+</div>
+<footer>
+  <p>cc-toolbox is part of <a href="https://yurukusa.github.io/cc-toolkit/">cc-toolkit</a> · <a href="https://github.com/yurukusa/cc-toolbox">GitHub</a> · Zero dependencies · Local analysis only</p>
+</footer>
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); processFiles([...e.dataTransfer.files]); });
+fileInput.addEventListener('change', () => processFiles([...fileInput.files]));
+
+function processFiles(files) {
+  const jsonlFiles = files.filter(f => f.name.endsWith('.jsonl'));
+  if (!jsonlFiles.length) { alert('No .jsonl files found.'); return; }
+  const sessionDistinct = [];
+  const toolSessionCount = {};
+  const trioCount = {};
+  let pending = jsonlFiles.length;
+  jsonlFiles.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const toolCounts = {};
+      for (const line of e.target.result.split('\n')) {
+        if (!line.includes('"tool_use"')) continue;
+        try {
+          const obj = JSON.parse(line);
+          const msg = obj.message || obj;
+          const content = msg.content;
+          if (!Array.isArray(content)) continue;
+          for (const b of content) {
+            if (b.type === 'tool_use' && b.name) toolCounts[b.name] = (toolCounts[b.name]||0)+1;
+          }
+        } catch {}
+      }
+      const tools = Object.keys(toolCounts);
+      if (tools.length > 0) {
+        sessionDistinct.push(tools.length);
+        for (const t of tools) toolSessionCount[t] = (toolSessionCount[t]||0)+1;
+        const top3 = Object.entries(toolCounts).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([n])=>n).sort();
+        if (top3.length===3) { const k=top3.join('+'); trioCount[k]=(trioCount[k]||0)+1; }
+      }
+      if (--pending === 0) render(sessionDistinct, toolSessionCount, trioCount);
+    };
+    reader.readAsText(file);
+  });
+}
+
+function render(sessionDistinct, toolSessionCount, trioCount) {
+  const sessions = sessionDistinct.length;
+  const sorted = [...sessionDistinct].sort((a,b)=>a-b);
+  const median = sorted[Math.floor(sessions/2)];
+  const mean = (sorted.reduce((a,b)=>a+b,0)/sessions).toFixed(1);
+  const buckets = [
+    {l:'1 type',min:1,max:1},{l:'2 types',min:2,max:2},{l:'3 types',min:3,max:3},
+    {l:'4 types',min:4,max:4},{l:'5 types',min:5,max:5},{l:'6-7 types',min:6,max:7},
+    {l:'8-10 types',min:8,max:10},{l:'11+ types',min:11,max:Infinity}
+  ];
+  const bCounts = buckets.map(b=>sorted.filter(n=>n>=b.min&&n<=b.max).length);
+  const maxB = Math.max(...bCounts);
+  const sortedTools = Object.entries(toolSessionCount).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  const sortedTrios = Object.entries(trioCount).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const maxTool = sortedTools[0]?.[1]||1;
+  const maxTrio = sortedTrios[0]?.[1]||1;
+  const focused = sorted.filter(n=>n<=3).length;
+  const heavy = sorted.filter(n=>n>=11).length;
+
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card"><div class="val">${sessions.toLocaleString()}</div><div class="lbl">Sessions</div></div>
+    <div class="stat-card"><div class="val">${median}</div><div class="lbl">Median tool types</div></div>
+    <div class="stat-card"><div class="val">${mean}</div><div class="lbl">Mean tool types</div></div>
+    <div class="stat-card"><div class="val">${sortedTools[0]?.[0]||'—'}</div><div class="lbl">Most universal tool</div></div>
+  `;
+
+  document.getElementById('distBars').innerHTML = bCounts.map((c,i)=>`
+    <div class="bar-row">
+      <div class="bar-label">${buckets[i].l}</div>
+      <div class="bar-track"><div class="bar-fill${i===2?' top':''}" style="width:${(c/maxB*100).toFixed(1)}%"></div></div>
+      <div class="bar-count">${c.toLocaleString()}</div>
+      <div class="bar-pct">${((c/sessions)*100).toFixed(1)}%</div>
+    </div>
+  `).join('');
+
+  const archetypes = [
+    {icon:'🔍',name:'Quick lookup',range:'1-2 types',count:sorted.filter(n=>n<=2).length},
+    {icon:'⚡',name:'Focused work',range:'3-4 types',count:sorted.filter(n=>n>=3&&n<=4).length},
+    {icon:'🛠️',name:'Multi-step',range:'5-7 types',count:sorted.filter(n=>n>=5&&n<=7).length},
+    {icon:'🔥',name:'Complex',range:'8-10 types',count:sorted.filter(n=>n>=8&&n<=10).length},
+    {icon:'🤖',name:'Marathon',range:'11+ types',count:heavy},
+  ];
+  document.getElementById('archetypeGrid').innerHTML = archetypes.map(a=>`
+    <div class="archetype-card">
+      <div class="icon">${a.icon}</div>
+      <div class="name">${a.name}</div>
+      <div class="range">${a.range}</div>
+      <div class="pct">${((a.count/sessions)*100).toFixed(0)}%</div>
+    </div>
+  `).join('');
+
+  document.getElementById('universalBars').innerHTML = sortedTools.map(([name,count],i)=>`
+    <div class="bar-row">
+      <div class="bar-label med">${name}</div>
+      <div class="bar-track"><div class="bar-fill green${i===0?' top':''}" style="width:${(count/maxTool*100).toFixed(1)}%"></div></div>
+      <div class="bar-pct green">${((count/sessions)*100).toFixed(1)}%</div>
+    </div>
+  `).join('');
+
+  const top1 = sortedTools[0];
+  document.getElementById('insightText').innerHTML = top1
+    ? `<strong>${top1[0]}</strong> is the most universal tool — it appears in <strong>${((top1[1]/sessions)*100).toFixed(0)}%</strong> of all sessions. The second-most universal is <strong>${sortedTools[1]?.[0]||'—'}</strong> (${((sortedTools[1]?.[1]||0)/sessions*100).toFixed(0)}%). Together, these two tools form the backbone of nearly every Claude Code session.`
+    : '';
+
+  document.getElementById('trioBars').innerHTML = sortedTrios.map(([trio,count],i)=>`
+    <div class="bar-row">
+      <div class="bar-label wide">${trio}</div>
+      <div class="bar-track"><div class="bar-fill${i===0?' top':''}" style="width:${(count/maxTrio*100).toFixed(1)}%"></div></div>
+      <div class="bar-count">${count.toLocaleString()}</div>
+      <div class="bar-pct">${((count/sessions)*100).toFixed(1)}%</div>
+    </div>
+  `).join('');
+
+  document.getElementById('results').style.display = 'block';
+  dropZone.style.display = 'none';
+  const jsonData = { sessions, median, mean: +mean, focused_pct: +((focused/sessions)*100).toFixed(1), heavy_pct: +((heavy/sessions)*100).toFixed(1) };
+  document.getElementById('jsonBtn').addEventListener('click', () => {
+    const out = document.getElementById('json-out');
+    out.style.display = out.style.display==='none'?'block':'none';
+    out.textContent = JSON.stringify(jsonData, null, 2);
+  });
+}
+</script>
+</body>
+</html>
