@@ -1,6 +1,6 @@
 {
   "name": "cc-toolbox",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "How many distinct tools does Claude Code use per session? Breadth analysis across your sessions.",
   "type": "module",
   "bin": {
